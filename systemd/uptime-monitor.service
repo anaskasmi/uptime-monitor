@@ -1,0 +1,14 @@
+[Unit]
+Description=Check the sites in sites.txt and email when one goes down or recovers
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/uptime-monitor/check.sh
+# BREVO_SMTP_LOGIN, BREVO_SMTP_KEY, ALERT_FROM, ALERT_TO; root-only (chmod 600)
+EnvironmentFile=/etc/uptime-monitor.env
+DynamicUser=yes
+StateDirectory=uptime-monitor
+# Worst case: every site times out twice (7 x 60 s)
+TimeoutStartSec=8min
