@@ -28,11 +28,15 @@ went_down=$(grep -vFf <(cut -d' ' -f1 state/down.txt) state/now-down.txt || true
 came_back=$(grep -vFf <(cut -d' ' -f1 state/now-down.txt) state/down.txt | cut -d' ' -f1 || true)
 mv state/now-down.txt state/down.txt
 
+# Brevo SMTP, not the HTTP API: API keys only work from allow-listed IPs and an
+# Actions runner gets a new IP every run, so every API alert was refused (401).
 send() { # subject, text
-  jq -n --arg s "$1" --arg t "$2" --arg to "$ALERT_TO" --arg from "$ALERT_FROM" \
-    '{sender:{name:"Uptime monitor",email:$from},to:[{email:$to}],subject:$s,textContent:$t}' |
-    curl -sS --fail -X POST https://api.brevo.com/v3/smtp/email \
-      -H "api-key: $BREVO_API_KEY" -H 'content-type: application/json' -d @- > /dev/null
+  printf 'From: Uptime monitor <%s>\nTo: %s\nSubject: %s\nDate: %s\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\n\n%s\n' \
+    "$ALERT_FROM" "$ALERT_TO" "$1" "$(date -u '+%a, %d %b %Y %H:%M:%S +0000')" "$2" |
+    awk '{ printf "%s\r\n", $0 }' |
+    curl -sS --ssl-reqd --url smtp://smtp-relay.brevo.com:587 \
+      -K <(printf 'user = "%s:%s"\n' "$BREVO_SMTP_LOGIN" "$BREVO_SMTP_KEY") \
+      --mail-from "$ALERT_FROM" --mail-rcpt "$ALERT_TO" --upload-file -
 }
 
 if [ -n "$went_down" ]; then
@@ -50,4 +54,8 @@ if [ -n "$came_back" ]; then
 $came_back
 
 Checked at $(date -u '+%Y-%m-%d %H:%M UTC')."
+fi
+if [ "${SEND_TEST:-false}" = true ]; then
+  send "TEST: uptime alerts work" \
+    "Manual test run from GitHub Actions at $(date -u '+%Y-%m-%d %H:%M UTC'). DOWN and RECOVERED emails take this same path."
 fi
